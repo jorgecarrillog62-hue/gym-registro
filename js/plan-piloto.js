@@ -68,7 +68,7 @@ export const RUTINA_PILOTO = {
       dias: [
         dia('p0-a', 'Gym A', 1, [
           ['prensa', 3, 10, 12, 90, 4], ['remo-maquina', 3, 10, 12, 90, 4], ['extension-espalda', 3, 10, 12, 60, 4, { sinLastre: true }],
-          ['press-pecho-maquina', 2, 10, 12, 90, 4], ['bisagra-palo', 2, 10, 10, 45, 4], ['plancha-frontal', 2, 20, 30, 45, 4],
+          ['press-banca', 2, 10, 12, 90, 4], ['bisagra-palo', 2, 10, 10, 45, 4], ['plancha-frontal', 2, 20, 30, 45, 4],
           ['barbilla', 1, 8, 10, 30, 4], ['cuello-mano', 2, 8, 10, 30, 4],
         ]),
         dia('p0-b', 'Gym B', 3, [
@@ -81,7 +81,7 @@ export const RUTINA_PILOTO = {
           ['barbilla', 1, 8, 10, 30, 4], ['cuello-mano', 2, 8, 10, 30, 4],
         ]),
         dia('p-pruebas', 'Pruebas de fuerza', null, [
-          ['prensa', 1, 5, 5, 180, 1, { prueba: 'carga' }], ['press-pecho-maquina', 1, 5, 5, 180, 1, { prueba: 'carga' }],
+          ['prensa', 1, 5, 5, 180, 1, { prueba: 'carga' }], ['press-banca', 1, 5, 5, 180, 1, { prueba: 'carga' }],
           ['remo-maquina', 1, 5, 5, 180, 1, { prueba: 'carga' }], ['lagartijas', 1, 1, 50, 120, 0, { prueba: 'maximo' }],
         ], { pruebas: true }),
       ],
@@ -91,7 +91,7 @@ export const RUTINA_PILOTO = {
       nota: `${CALENTAMIENTO} Lo último del Gym C es un circuito: una serie de cada ejercicio, descansas 60 s y repites.`,
       dias: [
         dia('p1-a', 'Gym A', 1, [
-          ['sentadilla-goblet', 3, 8, 10, 120, 3], ['prensa-una-pierna', 3, 8, 10, 90, 3], ['press-pecho-maquina', 3, 8, 12, 90, 3],
+          ['sentadilla-goblet', 3, 8, 10, 120, 3], ['prensa-una-pierna', 3, 8, 10, 90, 3], ['press-banca', 3, 8, 12, 90, 3],
           ['extension-espalda-pausa', 3, 20, 40, 60, 3], ['pantorrilla-pie', 3, 12, 15, 60, 2], ['plancha-frontal', 3, 25, 45, 45, 3],
           ['cuello-mano', 2, 10, 15, 30, 3],
         ]),
@@ -116,7 +116,7 @@ export const RUTINA_PILOTO = {
       nota: `${CALENTAMIENTO} Si el rumano todavía te molesta, no pases al peso muerto elevado: sigue con rumano ligero.`,
       dias: [
         dia('p2-a', 'Gym A', 1, [
-          ['hack-squat', 3, 5, 6, 150, 3], ['prensa-una-pierna', 3, 6, 8, 120, 3], ['press-pecho-maquina', 3, 5, 8, 120, 3],
+          ['hack-squat', 3, 5, 6, 150, 3], ['prensa-una-pierna', 3, 6, 8, 120, 3], ['press-banca', 3, 5, 8, 120, 3],
           ['extension-espalda', 3, 8, 10, 90, 3, unPaso], ['pantorrilla-pie', 3, 8, 12, 60, 2], ['plancha-alcance', 3, 6, 8, 60, 3],
           ['cuello-liga', 2, 20, 30, 30, 3],
         ]),
@@ -160,7 +160,7 @@ export const RUTINA_PILOTO = {
       nota: `${CALENTAMIENTO} En semana de carrera en pista: 2 series en A y B, sin cuello el miércoles, y descansa el viernes.`,
       dias: [
         dia('p4-a', 'Gym A', 1, [
-          ['hack-squat', 3, 4, 6, 120, 3], ['prensa-frenado', 2, 10, 12, 60, 3], ['press-pecho-maquina', 2, 6, 8, 90, 3],
+          ['hack-squat', 3, 4, 6, 120, 3], ['prensa-frenado', 2, 10, 12, 60, 3], ['press-banca', 2, 6, 8, 90, 3],
           ['extension-espalda', 2, 10, 12, 60, 3, unPaso], ['plancha-alcance', 2, 8, 8, 45, 3], ['cuello-liga', 2, 20, 30, 30, 3],
         ]),
         dia('p4-b', 'Gym B', 3, [
@@ -259,4 +259,14 @@ export function ajustarPlan(p, sem) {
 export function diaDeGym(rutina, sem, diaSemana) {
   if (sem.pruebas && diaSemana === 1) return rutina.fases.flatMap((f) => f.dias).find((d) => d.pruebas) || null;
   return sem.fase.dias.find((d) => d.diaSemana === diaSemana) || null;
+}
+
+/** Cambia un ejercicio por otro en toda la rutina, con las mismas series. Devuelve true si cambió algo. */
+export function cambiarEjercicio(rutina, de, a) {
+  let cambio = false;
+  for (const d of rutina.fases.flatMap((f) => f.dias)) {
+    if (d.ejercicios.some((p) => p.ejercicioId === a)) continue;
+    for (const p of d.ejercicios) if (p.ejercicioId === de) { p.ejercicioId = a; cambio = true; }
+  }
+  return cambio;
 }

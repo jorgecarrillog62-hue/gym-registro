@@ -4,7 +4,7 @@ import { EJERCICIOS, RUTINAS, MUSCULOS, TIPOS } from './datos-iniciales.js';
 import { metaDeHoy } from './calc/meta.js';
 import { e1rmSesion, seriesTrabajo, volumenKg } from './calc/e1rm.js';
 import { convertir, paso, r1 } from './calc/pesos.js';
-import { CALENTAMIENTO, semanaPlan, ajustarPlan, diaDeGym, lunesDe } from './plan-piloto.js';
+import { CALENTAMIENTO, cambiarEjercicio, semanaPlan, ajustarPlan, diaDeGym, lunesDe } from './plan-piloto.js';
 import { leerArchivo, juntar, ritmo, aSegundos, sumaKm } from './calc/carreras.js';
 import * as F from './formato.js';
 import { lineaSVG } from './grafica.js';
@@ -832,15 +832,18 @@ setInterval(() => {
 }, 1000);
 
 // ---------- arranque ----------
-const NOVEDADES = 2; // súbelo cuando agregues ejercicios o rutinas de arranque
+const NOVEDADES = 3; // súbelo cuando agregues ejercicios o rutinas de arranque
 
 /** Agrega los ejercicios y rutinas nuevos sin tocar lo que ya está en el teléfono. */
 async function agregarNovedades() {
   const d = await db.leerTodo();
-  if ((d.ajustes.find((a) => a.id === 'novedades')?.valor || 1) >= NOVEDADES) return;
+  const tenia = d.ajustes.find((a) => a.id === 'novedades')?.valor || 1;
+  if (tenia >= NOVEDADES) return;
   const faltan = (lista, tengo) => lista.filter((x) => !tengo.some((y) => y.id === x.id));
   await db.cambiarVarios('ejercicios', faltan(EJERCICIOS, d.ejercicios));
   await db.cambiarVarios('rutinas', faltan(RUTINAS, d.rutinas));
+  const piloto = d.rutinas.find((r) => r.id === 'piloto');
+  if (tenia === 2 && piloto && cambiarEjercicio(piloto, 'press-pecho-maquina', 'press-banca')) await db.guardar('rutinas', piloto);
   await db.guardar('ajustes', { id: 'novedades', valor: NOVEDADES });
 }
 
