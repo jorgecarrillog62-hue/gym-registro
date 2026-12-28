@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { metaDeHoy } from '../js/calc/meta.js';
 import { EJERCICIOS, RUTINAS, MUSCULOS, TIPOS } from '../js/datos-iniciales.js';
-import { RUTINA_PILOTO, semanaPlan, ajustarPlan, diaDeGym } from '../js/plan-piloto.js';
+import { RUTINA_PILOTO, semanaPlan, ajustarPlan, diaDeGym, cambiarEjercicio } from '../js/plan-piloto.js';
 import { leerCSV, leerTCX, leerArchivo, juntar, ritmo, aSegundos, local } from '../js/calc/carreras.js';
 
 // Las fechas de estas pruebas cuentan desde un inicio fijo, aparte del que trae la rutina.
@@ -142,4 +142,16 @@ test('archivos ajenos, tiempos y ritmo', () => {
   assert.equal(leerCSV('fecha,hora,entrenamiento,ejercicio,serie,tipo,peso\n2027-01-05,7:00,A,Remo,1,trabajo,40'), null);
   assert.deepEqual(['21:30', '1:02:03', '25', '', 'x', '0'].map(aSegundos), [1290, 3723, 1500, null, null, null]);
   assert.equal(ritmo(3, 1260), '7:00');
+});
+
+test('press de banca en lugar de la máquina, también en rutinas ya guardadas', () => {
+  const usos = (r, id) => r.fases.flatMap((x) => x.dias).flatMap((d) => d.ejercicios).filter((p) => p.ejercicioId === id).length;
+  assert.deepEqual([usos(RUTINA_PILOTO, 'press-pecho-maquina'), usos(RUTINA_PILOTO, 'press-banca')], [0, 5]);
+  const vieja = structuredClone(RUTINA_PILOTO);
+  cambiarEjercicio(vieja, 'press-banca', 'press-pecho-maquina');
+  vieja.fases[0].dias[0].ejercicios[0].series = 5;
+  assert.equal(cambiarEjercicio(vieja, 'press-pecho-maquina', 'press-banca'), true);
+  assert.equal(usos(vieja, 'press-banca'), 5);
+  assert.equal(vieja.fases[0].dias[0].ejercicios[0].series, 5);
+  assert.equal(cambiarEjercicio(vieja, 'press-pecho-maquina', 'press-banca'), false);
 });

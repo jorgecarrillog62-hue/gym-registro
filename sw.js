@@ -1,6 +1,6 @@
 // Service worker: guarda la app en el teléfono para que abra sin internet.
 // ⚠ Sube VERSION en cada cambio (gym-v2, gym-v3, …) para que la actualización llegue al teléfono.
-const VERSION = 'gym-v2';
+const VERSION = 'gym-v3';
 
 const ARCHIVOS = [
   './', './index.html', './manifest.webmanifest', './progresion.json',
