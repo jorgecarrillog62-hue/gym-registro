@@ -60,7 +60,7 @@ const circuitoD = [
 ];
 
 export const RUTINA_PILOTO = {
-  id: 'piloto', nombre: 'Piloto 2027', inicio: '2027-01-04',
+  id: 'piloto', nombre: 'Piloto 2027', inicio: '2027-01-11',
   fases: [
     {
       id: 'p0', nombre: 'Regreso gradual', desdeSemana: 1,

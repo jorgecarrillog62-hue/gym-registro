@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { metaDeHoy } from '../js/calc/meta.js';
 import { EJERCICIOS, RUTINAS, MUSCULOS, TIPOS } from '../js/datos-iniciales.js';
-import { RUTINA_PILOTO as R, semanaPlan, ajustarPlan, diaDeGym } from '../js/plan-piloto.js';
+import { RUTINA_PILOTO, semanaPlan, ajustarPlan, diaDeGym } from '../js/plan-piloto.js';
 import { leerCSV, leerTCX, leerArchivo, juntar, ritmo, aSegundos, local } from '../js/calc/carreras.js';
 
+// Las fechas de estas pruebas cuentan desde un inicio fijo, aparte del que trae la rutina.
+const R = { ...RUTINA_PILOTO, inicio: '2027-01-04' };
 const cfg = JSON.parse(readFileSync(new URL('../progresion.json', import.meta.url)));
 const f = (m, d) => new Date(2027, m - 1, d, 18, 0);
 const ej = (id) => EJERCICIOS.find((e) => e.id === id);
@@ -27,6 +29,14 @@ test('semanas: inicio, cambios de fase y fechas de descarga del plan', () => {
   assert.deepEqual([[1, 31], [2, 1], [3, 28], [3, 29], [5, 2], [5, 3], [7, 4], [7, 5], [12, 26]].map(([m, d]) => n(m, d).fase.id),
     ['p0', 'p1', 'p1', 'p2', 'p2', 'p3', 'p3', 'p4', 'p4']);
   for (const [m, d] of [[2, 22], [3, 22], [4, 26], [5, 31], [6, 28], [8, 9], [9, 20], [11, 1], [12, 13]]) assert.ok(n(m, d).descarga, `${d}/${m}`);
+});
+
+test('la rutina empieza el 11 de enero y todo se recorre una semana', () => {
+  const n = (m, d) => semanaPlan(RUTINA_PILOTO, f(m, d));
+  assert.equal(n(1, 10).antes, true);
+  assert.deepEqual([n(1, 11).antes, n(1, 11).n, n(1, 12).cardio[2].km], [false, 1, 3]);
+  assert.equal(diaDeGym(RUTINA_PILOTO, n(2, 1), 1).id, 'p-pruebas');
+  assert.deepEqual([n(2, 7).fase.id, n(2, 8).fase.id, n(3, 1).descarga, n(5, 10).calor], ['p0', 'p1', true, true]);
 });
 
 test('carreras de enero y de finales de junio', () => {
