@@ -66,13 +66,14 @@ export function metaDeHoy({ ej, plan, historial = [], hoy = new Date(), cfg }) {
       ? { peso: null, reps: llenar([null]), regla: 'prueba', texto: 'Prueba: todas las que puedas', razon: 'seguidas y sin perder la técnica' }
       : { peso: null, reps: llenar([min]), regla: 'prueba', texto: `Prueba: ${min} repeticiones con la carga que te deje 1 en reserva`, razon: 'sube poco a poco en 3 o 4 series antes' };
   }
-  const reserva = plan.rir != null ? `que te sobren ${plan.rir}` : '';
+  const reserva = plan.rir == null ? '' : ej.medida ? 'para antes de perder la técnica' : `que te sobren ${plan.rir}`;
+  const rango = min === max ? min : `${min}–${max}`;
 
   if (!previas.length && ej.tipo === 'corporal') {
     return {
       peso: null, reps: llenar([min]), regla: 'primera',
       texto: `Primera vez: empieza con ${fmtReps(llenar([min]))}${uni(ej)}`,
-      razon: reserva || `apunta a ${n}×${min}–${max}${uni(ej)}`,
+      razon: reserva || `apunta a ${n}×${rango}${uni(ej)}`,
     };
   }
   if (!previas.length) {
@@ -81,7 +82,7 @@ export function metaDeHoy({ ej, plan, historial = [], hoy = new Date(), cfg }) {
       reps: llenar([min]),
       regla: 'primera',
       texto: 'Primera vez: elige tu peso',
-      razon: `apunta a ${n}×${min}–${max}${uni(ej)}${reserva && `; ${reserva}`}`,
+      razon: `apunta a ${n}×${rango}${uni(ej)}${reserva && `; ${reserva}`}`,
     };
   }
 

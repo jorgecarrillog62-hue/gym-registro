@@ -342,7 +342,7 @@ function vistaSesion(s, editar) {
 const UNIDADES = { s: 'segundos', m: 'metros' };
 const rango = (p) => (p.min === p.max ? p.min : `${p.min}–${p.max}`);
 const rangoDe = (p, ej) => `${p.series} × ${p.prueba === 'maximo' ? 'máximo' : rango(p)}${ej.medida ? ` ${ej.medida}` : ''}${ej.lado ? ' por lado' : ''}`;
-const reservaDe = (p) => (p.rir != null && !p.prueba ? ` · que te sobren ${p.rir}` : '');
+const reservaDe = (p, ej) => (p.rir != null && !p.prueba && !ej.medida ? ` · que te sobren ${p.rir}` : '');
 const descansoDe = (p) => (p.descanso ? `descanso ${F.descanso(p.descanso)}` : 'sin descanso');
 
 function tarjeta(s, i, editar) {
@@ -370,7 +370,7 @@ function tarjeta(s, i, editar) {
   const m = x.meta;
   return `<section class="tarjeta ej" data-i="${i}">
     <header class="ej-cab"><div><h2>${esc(ej.nombre)}</h2>
-      <p class="tenue">${rangoDe(x.plan, ej)}${reservaDe(x.plan)} · ${descansoDe(x.plan)}</p></div>
+      <p class="tenue">${rangoDe(x.plan, ej)}${reservaDe(x.plan, ej)} · ${descansoDe(x.plan)}</p></div>
       <button class="icono" data-a="menuEj" aria-label="Opciones del ejercicio">⋮</button></header>
     ${!editar && m ? `<button class="meta" data-a="aplicarMeta"><b>${esc(m.texto)}</b><span>(${esc(m.razon)})</span></button>` : ''}
     ${x.nota ? `<p class="nota">${esc(x.nota)}</p>` : ''}
