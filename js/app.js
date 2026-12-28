@@ -4,12 +4,14 @@ import { EJERCICIOS, RUTINAS, MUSCULOS, TIPOS } from './datos-iniciales.js';
 import { metaDeHoy } from './calc/meta.js';
 import { e1rmSesion, seriesTrabajo, volumenKg } from './calc/e1rm.js';
 import { convertir, paso, r1 } from './calc/pesos.js';
+import { CALENTAMIENTO, semanaPlan, ajustarPlan, diaDeGym, lunesDe } from './plan-piloto.js';
+import { leerArchivo, juntar, ritmo, aSegundos, sumaKm } from './calc/carreras.js';
 import * as F from './formato.js';
 import { lineaSVG } from './grafica.js';
 
 const S = {
-  cfg: null, ejercicios: new Map(), rutinas: [], sesiones: [], pesos: [], ajustes: {},
-  tab: 'entrenar', detalleId: null, progresoEj: null, rango: '3m', rutinaVer: null,
+  cfg: null, ejercicios: new Map(), rutinas: [], sesiones: [], pesos: [], carreras: [], ajustes: {},
+  tab: 'entrenar', detalleId: null, progresoEj: null, rango: '3m', rutinaVer: null, faseVer: null,
 };
 const $ = (q) => document.querySelector(q);
 const app = $('#app');
@@ -27,12 +29,17 @@ function cargar(d) {
   S.rutinas = d.rutinas;
   S.sesiones = d.sesiones.sort((a, b) => b.inicio.localeCompare(a.inicio));
   S.pesos = d.pesoCorporal.sort((a, b) => a.id.localeCompare(b.id));
+  S.carreras = d.carreras.sort((a, b) => b.inicio.localeCompare(a.inicio));
   S.ajustes = Object.fromEntries(d.ajustes.map((a) => [a.id, a.valor]));
 }
 const ejDe = (id) => S.ejercicios.get(id) || { id, nombre: '(ejercicio borrado)', tipo: 'maquina', unidad: 'kg', musculo: '', secundarios: [] };
 const abierta = () => S.sesiones.find((s) => !s.fin);
 const terminadas = () => S.sesiones.filter((s) => s.fin);
 const rutinaActiva = () => S.rutinas.find((r) => r.id === S.ajustes.rutinaActiva) || S.rutinas[0];
+const semanaDe = (r, fecha = new Date()) => (r?.fases ? semanaPlan(r, fecha) : null);
+/** Días de la rutina; en una rutina por fases, los de la fase de esa fecha. */
+const diasDe = (r, fecha = new Date()) => (r?.fases ? semanaDe(r, fecha).fase.dias : r?.dias || []);
+const todosLosDias = (r) => (r.fases ? r.fases.flatMap((f) => f.dias) : r.dias);
 const setAjuste = (id, valor) => { S.ajustes[id] = valor; return db.guardar('ajustes', { id, valor }); };
 
 function pesoCorporalEn(fecha) {
@@ -46,7 +53,7 @@ function historialDe(ejercicioId, antesDe) {
   const t = new Date(antesDe).toISOString();
   const h = terminadas()
     .filter((s) => s.inicio < t)
-    .flatMap((s) => s.ejercicios.filter((x) => x.ejercicioId === ejercicioId).map((x) => ({ fecha: s.inicio, unidad: x.unidad, series: x.series })));
+    .flatMap((s) => s.ejercicios.filter((x) => x.ejercicioId === ejercicioId).map((x) => ({ fecha: s.inicio, unidad: x.unidad, plan: x.plan, series: x.series })));
   const ini = S.ejercicios.get(ejercicioId)?.inicio;
   if (!h.length && ini) {
     return [{ fecha: null, unidad: ejDe(ejercicioId).unidad, series: Array.from({ length: ini.series }, () => ({ peso: ini.peso, reps: ini.reps, rir: null, hecha: true })) }];
@@ -56,30 +63,32 @@ function historialDe(ejercicioId, antesDe) {
 
 const nuevaSerie = (peso = null, reps = null) => ({ peso, reps, rir: null, calentamiento: false, hecha: false });
 
-function nuevoEjSesion(ejercicioId, planDia, fecha) {
+function nuevoEjSesion(ejercicioId, planDia, fecha, rutina = null) {
   const ej = ejDe(ejercicioId);
+  const sem = semanaDe(rutina, fecha);
   const plan = planDia
-    ? { series: planDia.series, min: planDia.min, max: planDia.max, descanso: planDia.descanso }
+    ? { ...ajustarPlan(planDia, sem), ...(sem && { desde: rutina.inicio }) }
     : { series: 3, min: 8, max: 12, descanso: 90 };
   const historial = historialDe(ejercicioId, fecha);
   const meta = metaDeHoy({ ej, plan, historial, hoy: new Date(fecha), cfg: S.cfg });
   const anterior = historial[0]
     ? seriesTrabajo(historial[0].series).map((s) => ({ peso: convertir(s.peso, historial[0].unidad, ej.unidad), reps: s.reps }))
     : [];
+  delete plan.ejercicioId;
   const ex = { uid: uid(), ejercicioId, unidad: ej.unidad, plan, nota: '', meta, anterior, series: [] };
   const n = plan.series;
   if (S.ajustes.precarga === 'ultima' && anterior.length) {
     ex.series = Array.from({ length: n }, (_, i) => { const a = anterior[Math.min(i, anterior.length - 1)]; return nuevaSerie(a.peso, a.reps); });
   } else {
     const base = meta.peso ?? (ej.tipo === 'corporal' ? 0 : null);
-    ex.series = Array.from({ length: n }, (_, i) => nuevaSerie(base, meta.reps[i]));
+    ex.series = Array.from({ length: n }, (_, i) => nuevaSerie(base, meta.reps[Math.min(i, meta.reps.length - 1)]));
   }
   return ex;
 }
 
 /** Plan del ejercicio en la rutina activa (para ejercicios añadidos al vuelo). */
 function planEnRutina(ejercicioId) {
-  for (const d of rutinaActiva()?.dias || []) {
+  for (const d of diasDe(rutinaActiva())) {
     const p = d.ejercicios.find((x) => x.ejercicioId === ejercicioId);
     if (p) return p;
   }
@@ -127,7 +136,7 @@ function descargar(blob, nombre) {
 }
 
 // ---------- render general ----------
-const TABS = [['entrenar', 'Entrenar'], ['historial', 'Historial'], ['progreso', 'Progreso'], ['rutina', 'Rutina']];
+const TABS = [['entrenar', 'Entrenar'], ['correr', 'Correr'], ['historial', 'Historial'], ['progreso', 'Progreso'], ['rutina', 'Rutina']];
 
 function render() {
   let html;
@@ -135,7 +144,8 @@ function render() {
   else if (S.tab === 'historial') {
     const s = S.sesiones.find((x) => x.id === S.detalleId && x.fin);
     html = s ? vistaSesion(s, true) : vistaHistorial();
-  } else if (S.tab === 'progreso') html = vistaProgreso();
+  } else if (S.tab === 'correr') html = vistaCorrer();
+  else if (S.tab === 'progreso') html = vistaProgreso();
   else html = vistaRutina();
   app.innerHTML = `<main class="contenido">${html}</main>
     <nav class="tabs">${TABS.map(([t, n]) => `<button data-a="tab" data-t="${t}" class="${S.tab === t ? 'activo' : ''}">${n}</button>`).join('')}</nav>`;
@@ -151,19 +161,166 @@ function diaSugerido(r) {
   return i >= 0 ? r.dias[(i + 1) % r.dias.length] : r.dias[0];
 }
 
+const LETRAS = { 1: 'Lun', 2: 'Mar', 3: 'Mié', 4: 'Jue', 5: 'Vie', 6: 'Sáb', 0: 'Dom' };
+const DIAS_SEMANA = [1, 2, 3, 4, 5, 6, 0];
+
+/** Semana del plan de piloto: qué toca cada día y qué ya hiciste. */
+function tarjetaSemana(r, sem) {
+  const hoy = F.diaLocal();
+  const fecha = (k) => F.diaLocal(new Date(sem.lunes.getFullYear(), sem.lunes.getMonth(), sem.lunes.getDate() + k));
+  const domingo = fecha(6);
+  const hechas = terminadas().filter((s) => { const d = F.diaLocal(s.inicio); return d >= fecha(0) && d <= domingo; });
+  const filas = DIAS_SEMANA.map((dow, k) => {
+    const dia = diaDeGym(r, sem, dow);
+    const cardio = sem.cardio[dow];
+    const corridas = S.carreras.filter((c) => c.inicio.slice(0, 10) === fecha(k));
+    const listo = dia ? hechas.some((s) => s.diaId === dia.id) : cardio && corridas.length > 0;
+    const que = dia ? dia.nombre : cardio ? cardio.texto : 'Descanso';
+    const extra = [sem.trasGym[dow], corridas.length ? `Corriste ${sumaKm(corridas)} km` : ''].filter(Boolean).join(' · ');
+    return `<li class="${fecha(k) === hoy ? 'hoy' : ''} ${listo ? 'listo' : ''}"><b>${LETRAS[dow]}</b><span>${esc(que)}${extra ? `<small>${esc(extra)}</small>` : ''}</span><i>${listo ? '✓<span class="oculto"> hecho</span>' : ''}</i></li>`;
+  }).join('');
+  const avisos = [
+    sem.antes ? `Tu plan empieza el ${F.fechaLarga(sem.lunes)}. Mientras, camina 20 a 30 min dos días.` : '',
+    sem.descarga ? 'Semana de descarga: la mitad de las series y el mismo peso.' : '',
+    sem.calor ? 'Bloque de calor: después de las 5 pm o temprano, con agua fría y alguien cerca. Para si te mareas, tienes escalofríos o náusea.' : '',
+    sem.pruebas ? 'Semana de pruebas: fuerza el lunes y 2.4 km el sábado.' : '',
+  ].filter(Boolean);
+  return `<section class="tarjeta"><h2>Semana ${sem.n}: ${esc(sem.fase.nombre)}</h2>
+    ${avisos.map((a) => `<p class="nota">${esc(a)}</p>`).join('')}<ul class="semana">${filas}</ul></section>`;
+}
+
+const campoPeso = () => `<label class="tarjeta campo-peso">Peso corporal hoy
+      <span><input id="pesoCorporal" inputmode="decimal" placeholder="—" value="${S.pesos.find((p) => p.id === F.diaLocal())?.kg ?? ''}"> kg</span></label>`;
+
+function vistaInicioPiloto(r) {
+  const sem = semanaDe(r);
+  const dow = new Date().getDay();
+  const gym = sem.antes ? null : diaDeGym(r, sem, dow);
+  const cardio = sem.antes ? null : sem.cardio[dow];
+  const otros = sem.fase.dias.filter((d) => d !== gym && (!d.pruebas || sem.pruebas));
+  if (sem.pruebas && gym?.id !== 'p-pruebas' && !otros.some((d) => d.pruebas)) otros.push(diaDeGym(r, sem, 1));
+  const principal = gym
+    ? `<button class="btn grande verde" data-a="empezar" data-dia="${gym.id}">Empezar entrenamiento<small>${esc(gym.nombre)}</small></button>`
+    : cardio
+      ? `<button class="btn grande verde" data-a="tab" data-t="correr">Hoy toca cardio<small>${esc(cardio.texto)}</small></button>`
+      : `<p class="tarjeta">${sem.antes ? 'Todavía no empieza tu plan.' : 'Hoy toca descanso.'}</p>`;
+  return `<header class="barra"><h1>Entrenar</h1><p>${esc(r.nombre)}</p></header>
+    ${principal}
+    <p class="etiqueta">Otro día</p>
+    <div class="chips">${otros.filter(Boolean).map((d) => `<button class="chip" data-a="empezar" data-dia="${d.id}">${esc(d.nombre)}</button>`).join('')}
+      <button class="chip" data-a="empezar" data-dia="">Libre</button></div>
+    ${tarjetaSemana(r, sem)}
+    ${campoPeso()}`;
+}
+
 function vistaInicio() {
   const r = rutinaActiva();
+  if (r.fases) return vistaInicioPiloto(r);
   const sug = diaSugerido(r);
   const ult = terminadas()[0];
-  const pesoHoy = S.pesos.find((p) => p.id === F.diaLocal())?.kg ?? '';
   return `<header class="barra"><h1>Entrenar</h1><p>${esc(r.nombre)}</p></header>
     <button class="btn grande verde" data-a="empezar" data-dia="${sug.id}">Empezar entrenamiento<small>${esc(sug.nombre)}</small></button>
     <p class="etiqueta">Otro día</p>
     <div class="chips">${r.dias.filter((d) => d !== sug).map((d) => `<button class="chip" data-a="empezar" data-dia="${d.id}">${esc(d.nombre)}</button>`).join('')}
       <button class="chip" data-a="empezar" data-dia="">Libre</button></div>
-    <label class="tarjeta campo-peso">Peso corporal hoy
-      <span><input id="pesoCorporal" inputmode="decimal" placeholder="—" value="${pesoHoy}"> kg</span></label>
+    ${campoPeso()}
     ${ult ? `<p class="tenue">Último entrenamiento: ${esc(ult.nombre)}, ${F.fechaLarga(ult.inicio)}</p>` : ''}`;
+}
+
+// ---------- Correr ----------
+/** Kilómetros por semana, de la más vieja a la actual (máximo 12). */
+function kmPorSemana() {
+  if (!S.carreras.length) return [];
+  const pts = [];
+  const lunes = lunesDe(new Date());
+  const primera = lunesDe(S.carreras.at(-1).inicio);
+  for (let i = 0; i < 12; i++) {
+    const l = new Date(lunes.getFullYear(), lunes.getMonth(), lunes.getDate() - 7 * i);
+    if (l < primera) break;
+    pts.unshift({ x: l, y: sumaKm(S.carreras.filter((c) => lunesDe(c.inicio).getTime() === l.getTime())) });
+  }
+  return pts;
+}
+
+function vistaCorrer() {
+  const r = rutinaActiva();
+  const sem = semanaDe(r);
+  const lunes = lunesDe(new Date()).getTime();
+  const estaSemana = S.carreras.filter((c) => lunesDe(c.inicio).getTime() === lunes);
+  const pts = kmPorSemana();
+  return `<header class="barra"><h1>Correr</h1><p>Esta semana: ${sumaKm(estaSemana)} km</p></header>
+    ${sem ? `<section class="tarjeta"><h2>${sem.antes ? 'Tu primera semana' : 'Tu cardio esta semana'}</h2><ul class="semana">${Object.entries(sem.cardio)
+      .map(([d, c]) => `<li><b>${LETRAS[d]}</b><span>${esc(c.texto)}</span></li>`).join('')}</ul></section>` : ''}
+    <div class="chips"><label class="btn primario">Importar de Garmin<input type="file" multiple data-c="garmin" hidden></label>
+      <button class="btn" data-a="anotarCarrera">Anotar a mano</button></div>
+    <details class="tarjeta"><summary>Cómo sacar tus carreras de Garmin</summary>
+      <ol><li>Abre connect.garmin.com en el navegador (no en la app de Garmin) e inicia sesión.</li>
+      <li>Entra a Actividades. Si quieres carreras viejas, baja en la lista hasta que aparezcan.</li>
+      <li>Toca Exportar CSV. Baja un archivo con todas las de la lista.</li>
+      <li>Aquí toca Importar de Garmin y elige ese archivo. Las repetidas no se duplican.</li></ol>
+      <p class="tenue">También sirve el TCX de una sola actividad. El archivo se lee en tu teléfono y no se sube a ningún lado.</p></details>
+    ${pts.length > 1 ? `<section class="tarjeta"><h2>Kilómetros por semana</h2>${lineaSVG(pts, { unidad: 'km', decimales: 1 })}</section>` : ''}
+    ${S.carreras.length ? '' : '<p class="vacio">Aquí aparecerán tus carreras.</p>'}
+    <div class="lista">${S.carreras.map((c) => `<button class="fila tarjeta" data-a="verCarrera" data-id="${esc(c.id)}">
+      <b>${c.km} km</b><span>${F.fechaLarga(c.inicio)} · ${esc(c.nombre)}</span>
+      <small>${F.reloj(c.seg * 1000)} · ${ritmo(c.km, c.seg)} por km${c.fc ? ` · ${c.fc} lpm` : ''}</small></button>`).join('')}</div>`;
+}
+
+async function importarGarmin(archivos) {
+  const leidas = [];
+  let omitidas = 0, malos = 0;
+  for (const a of archivos) {
+    let d = null;
+    try { d = leerArchivo(await a.text()); } catch { /* se cuenta como archivo no reconocido */ }
+    if (!d) { malos++; continue; }
+    leidas.push(...d.carreras);
+    omitidas += d.omitidas;
+  }
+  if (malos === archivos.length) { aviso('No reconozco ese archivo. Usa el CSV o el TCX de Garmin Connect.'); return; }
+  const { nuevas, repetidas, reemplazan } = juntar(S.carreras, leidas);
+  const resto = [
+    repetidas ? `${repetidas} ya estaban` : '',
+    omitidas ? `omití ${omitidas} que no ${omitidas === 1 ? 'es carrera o no trae' : 'son carreras o no traen'} distancia` : '',
+    malos ? `${malos} archivos no se reconocieron` : '',
+  ].filter(Boolean).join('; ');
+  if (!nuevas.length) { aviso(`No hay carreras nuevas${resto ? `: ${resto}` : ''}`); return; }
+  const fechas = nuevas.map((c) => c.inicio).sort();
+  if (!(await confirmar(`Encontré ${nuevas.length} ${nuevas.length === 1 ? 'carrera nueva' : 'carreras nuevas'}, ${sumaKm(nuevas)} km en total, del ${F.fechaConAnio(fechas[0])} al ${F.fechaConAnio(fechas.at(-1))}.${resto ? ` ${resto}.` : ''} ¿Guardar?`, 'Guardar'))) return;
+  await db.cambiarVarios('carreras', nuevas, reemplazan);
+  S.carreras = [...S.carreras.filter((c) => !reemplazan.includes(c.id)), ...nuevas].sort((a, b) => b.inicio.localeCompare(a.inicio));
+  render();
+  aviso(`Listo: ${nuevas.length} ${nuevas.length === 1 ? 'carrera guardada' : 'carreras guardadas'}`);
+}
+
+async function anotarCarrera() {
+  const v = await dialogo(`<form method="dialog" class="form" id="fCar"><h2>Anotar carrera</h2>
+    <label>Fecha<input type="date" name="fecha" required value="${F.diaLocal()}" max="${F.diaLocal()}"></label>
+    <div class="rejilla2"><label>Kilómetros<input name="km" inputmode="decimal" required placeholder="3"></label>
+    <label>Tiempo (min:seg)<input name="tiempo" required placeholder="21:30"></label></div>
+    <label>Pulso promedio (opcional)<input name="fc" inputmode="numeric"></label>
+    <menu><button value="" formnovalidate class="btn">Cancelar</button><button value="ok" class="btn primario">Guardar</button></menu></form>`);
+  if (v !== 'ok') return;
+  const f = new FormData($('#fCar'));
+  const km = parseFloat(String(f.get('km')).replace(',', '.'));
+  const seg = aSegundos(f.get('tiempo'));
+  if (!(km > 0) || !seg) { aviso('Revisa los kilómetros y el tiempo'); return; }
+  const c = { id: uid(), fuente: 'manual', inicio: `${f.get('fecha')}T12:00:00`, km: Math.round(km * 100) / 100, seg, fc: Math.round(num(f.get('fc')) || 0) || null, fcMax: null, kcal: null, nombre: 'Anotada a mano' };
+  await db.guardar('carreras', c);
+  S.carreras = [c, ...S.carreras].sort((a, b) => b.inicio.localeCompare(a.inicio));
+  render();
+}
+
+async function verCarrera(id) {
+  const c = S.carreras.find((x) => x.id === id);
+  const v = await dialogo(`<form method="dialog" class="form"><h2>${c.km} km</h2>
+    <p>${F.fechaLarga(c.inicio)}${c.fuente === 'garmin' ? ` · ${F.hora(c.inicio)}` : ''}</p>
+    <table class="tabla"><tbody>${[['Tiempo', F.reloj(c.seg * 1000)], ['Ritmo por km', ritmo(c.km, c.seg)], ['Pulso promedio', c.fc && `${c.fc} lpm`], ['Pulso máximo', c.fcMax && `${c.fcMax} lpm`], ['Calorías', c.kcal]]
+      .filter(([, x]) => x).map(([n, x]) => `<tr><th>${n}</th><td>${x}</td></tr>`).join('')}</tbody></table>
+    <menu><button value="borrar" class="btn peligro">Borrar</button><button value="" class="btn">Cerrar</button></menu></form>`);
+  if (v !== 'borrar' || !(await confirmar('¿Borrar esta carrera? No se puede deshacer.', 'Borrar'))) return;
+  await db.borrar('carreras', id);
+  S.carreras = S.carreras.filter((x) => x !== c);
+  render();
 }
 
 // ---------- Sesión (en curso o editando desde el historial) ----------
@@ -174,12 +331,19 @@ function vistaSesion(s, editar) {
     : `<header class="barra fila-barra"><div><h1>${esc(s.nombre)}</h1><p>Empezaste ${F.hora(s.inicio)} · <span id="crono">${F.reloj(Date.now() - new Date(s.inicio))}</span></p></div>
         <button class="btn verde" data-a="terminar">Terminar</button></header>`;
   return `${cab}
+    ${s.guia ? `<p class="nota">${esc(s.guia)}</p>` : ''}
     <div id="tarjetas">${s.ejercicios.map((x, i) => tarjeta(s, i, editar)).join('')}</div>
     <button class="btn ancho" data-a="agregarEj">+ Añadir ejercicio</button>
     ${editar
       ? '<button class="btn ancho peligro" data-a="borrarSesion">Borrar este entrenamiento</button>'
       : '<button class="btn ancho tenue-btn" data-a="descartar">Descartar entrenamiento</button>'}`;
 }
+
+const UNIDADES = { s: 'segundos', m: 'metros' };
+const rango = (p) => (p.min === p.max ? p.min : `${p.min}–${p.max}`);
+const rangoDe = (p, ej) => `${p.series} × ${p.prueba === 'maximo' ? 'máximo' : rango(p)}${ej.medida ? ` ${ej.medida}` : ''}${ej.lado ? ' por lado' : ''}`;
+const reservaDe = (p, ej) => (p.rir != null && !p.prueba && !ej.medida ? ` · que te sobren ${p.rir}` : '');
+const descansoDe = (p) => (p.descanso ? `descanso ${F.descanso(p.descanso)}` : 'sin descanso');
 
 function tarjeta(s, i, editar) {
   const x = s.ejercicios[i];
@@ -199,14 +363,14 @@ function tarjeta(s, i, editar) {
         <label><input data-f="peso" inputmode="decimal" value="${se.peso ?? ''}" placeholder="peso"><small>${u}</small></label>
         <button data-a="mas" data-f="peso" aria-label="Más peso">+</button></div>
       <div class="paso"><button data-a="menos" data-f="reps" aria-label="Menos repeticiones">−</button>
-        <label><input data-f="reps" inputmode="numeric" value="${se.reps ?? ''}" placeholder="reps"><small>reps</small></label>
+        <label><input data-f="reps" inputmode="numeric" value="${se.reps ?? ''}" placeholder="${UNIDADES[ej.medida] || 'reps'}"><small>${UNIDADES[ej.medida] || 'reps'}</small></label>
         <button data-a="mas" data-f="reps" aria-label="Más repeticiones">+</button></div></div>
     </div>`;
   }).join('');
   const m = x.meta;
   return `<section class="tarjeta ej" data-i="${i}">
     <header class="ej-cab"><div><h2>${esc(ej.nombre)}</h2>
-      <p class="tenue">${x.plan.series} × ${x.plan.min}–${x.plan.max} · descanso ${F.descanso(x.plan.descanso)}</p></div>
+      <p class="tenue">${rangoDe(x.plan, ej)}${reservaDe(x.plan, ej)} · ${descansoDe(x.plan)}</p></div>
       <button class="icono" data-a="menuEj" aria-label="Opciones del ejercicio">⋮</button></header>
     ${!editar && m ? `<button class="meta" data-a="aplicarMeta"><b>${esc(m.texto)}</b><span>(${esc(m.razon)})</span></button>` : ''}
     ${x.nota ? `<p class="nota">${esc(x.nota)}</p>` : ''}
@@ -233,12 +397,14 @@ function copiarPesoAdelante(x, j) {
 
 async function empezar(diaId) {
   const r = rutinaActiva();
-  const dia = r.dias.find((d) => d.id === diaId);
+  const dia = todosLosDias(r).find((d) => d.id === diaId);
   const ahora = new Date();
+  const sem = semanaDe(r, ahora);
   const s = {
     id: uid(), inicio: ahora.toISOString(), fin: null,
     nombre: dia ? dia.nombre : 'Entrenamiento libre', rutinaId: dia ? r.id : null, diaId: dia?.id ?? null,
-    ejercicios: dia ? dia.ejercicios.map((p) => nuevoEjSesion(p.ejercicioId, p, ahora)) : [],
+    ejercicios: dia ? dia.ejercicios.map((p) => nuevoEjSesion(p.ejercicioId, p, ahora, r)) : [],
+    ...(sem && dia && { guia: dia.pruebas ? `${CALENTAMIENTO} Detén la prueba si hay dolor, mareo o pierdes la técnica.` : [sem.guia[dia.diaSemana], sem.trasGym[dia.diaSemana], sem.fase.nota].filter(Boolean).join(' ') }),
   };
   S.sesiones.unshift(s);
   await guardarSesion(s);
@@ -277,6 +443,8 @@ async function formEjercicio(ej, plan = null) {
     <fieldset><legend>Músculos secundarios</legend><div class="chips">${Object.entries(MUSCULOS).map(([k, n]) =>
       `<label class="chip"><input type="checkbox" name="sec" value="${k}" ${ej.secundarios.includes(k) ? 'checked' : ''}>${n}</label>`).join('')}</div></fieldset>
     <div class="rejilla2"><label>Tipo${sel('tipo', TIPOS, ej.tipo)}</label><label>Unidad${sel('unidad', { kg: 'kg', lb: 'lb' }, ej.unidad)}</label></div>
+    <div class="rejilla2"><label>Se cuenta en${sel('medida', { '': 'Repeticiones', s: 'Segundos', m: 'Metros' }, ej.medida || '')}</label></div>
+    <label class="check-linea"><input type="checkbox" name="lado" ${ej.lado ? 'checked' : ''}> Se cuenta por lado</label>
     <label>Incremento mínimo (vacío = automático)<input name="incremento" inputmode="decimal" value="${ej.incremento ?? ''}" placeholder="automático"></label>
     <label class="check-linea"><input type="checkbox" name="compuesto" ${ej.compuesto ? 'checked' : ''}> Ejercicio compuesto (para subir de peso acepta RIR hasta ${S.cfg.umbralRIR.compuesto}; si no, ${S.cfg.umbralRIR.aislamiento})</label>
     <menu><button value="" formnovalidate class="btn">Cancelar</button><button value="ok" class="btn primario">Guardar</button></menu></form>`);
@@ -291,14 +459,17 @@ async function formEjercicio(ej, plan = null) {
     tipo: f.get('tipo'), unidad: f.get('unidad'),
     incremento: num(f.get('incremento')) || null,
     compuesto: f.get('compuesto') === 'on',
+    medida: f.get('medida') || null,
+    lado: f.get('lado') === 'on',
   };
   S.ejercicios.set(nuevo.id, nuevo);
   await db.guardar('ejercicios', nuevo);
   let p = null;
   if (plan) {
     const ent = (k, d, lo, hi) => Math.min(hi, Math.max(lo, Math.round(num(f.get(k)) ?? d)));
-    const min = ent('min', plan.min, 1, 50);
-    p = { series: ent('series', plan.series, 1, 10), min, max: ent('max', plan.max, min, 50), descanso: ent('descanso', plan.descanso, 0, 600) };
+    const tope = nuevo.medida ? 600 : 50;
+    const min = ent('min', plan.min, 1, tope);
+    p = { series: ent('series', plan.series, 1, 10), min, max: ent('max', plan.max, min, tope), descanso: ent('descanso', plan.descanso, 0, 600) };
   }
   return { ej: nuevo, plan: p };
 }
@@ -359,6 +530,7 @@ async function descartar(yaConfirmado = false) {
 function volumenSesion(s) {
   return s.ejercicios.reduce((t, x) => {
     const ej = ejDe(x.ejercicioId);
+    if (ej.medida) return t; // segundos y metros no son repeticiones
     return t + volumenKg(x.series, x.unidad, { corporal: ej.tipo === 'corporal', pesoCorporal: pesoCorporalEn(s.inicio) });
   }, 0);
 }
@@ -385,6 +557,11 @@ function puntosE1rm(ejId) {
     const series = s.ejercicios.filter((x) => x.ejercicioId === ejId)
       .flatMap((x) => x.series.map((y) => ({ ...y, peso: convertir(y.peso, x.unidad, ej.unidad) })));
     if (!series.length) continue;
+    if (ej.medida) {
+      const largas = seriesTrabajo(series).sort((a, b) => b.reps - a.reps);
+      if (largas.length) pts.push({ x: s.inicio, y: largas[0].reps, mejor: largas[0] });
+      continue;
+    }
     const e1 = e1rmSesion(series, { corporal: ej.tipo === 'corporal', pesoCorporal: pesoCorporalEn(s.inicio) }, S.cfg.e1rm);
     const mejor = seriesTrabajo(series).sort((a, b) => b.peso - a.peso || b.reps - a.reps)[0];
     if (mejor) pts.push({ x: s.inicio, y: e1, mejor });
@@ -402,16 +579,16 @@ function vistaProgreso() {
   const marcas = todos.map((p) => { const r = p.y != null && p.y > max; if (r) max = p.y; return r; });
   const desde = Date.now() - RANGOS[S.rango][1] * 86400000;
   const visibles = todos.map((p, i) => ({ ...p, marca: marcas[i] && i > 0 })).filter((p) => p.y != null && new Date(p.x).getTime() >= desde);
-  const sinPC = ej.tipo === 'corporal' && !S.pesos.length;
+  const sinPC = !ej.medida && ej.tipo === 'corporal' && !S.pesos.length;
   return `<header class="barra"><h1>Progreso</h1></header>
     <select class="selector" data-c="progresoEj">${ids.map((id) => ejDe(id)).sort((a, b) => a.nombre.localeCompare(b.nombre))
       .map((e) => `<option value="${e.id}" ${e.id === ejId ? 'selected' : ''}>${esc(e.nombre)}</option>`).join('')}</select>
     <div class="chips">${Object.entries(RANGOS).map(([k, [n]]) => `<button class="chip ${S.rango === k ? 'on' : ''}" data-a="rango" data-r="${k}">${n}</button>`).join('')}</div>
-    <section class="tarjeta"><h2>1RM estimado (${ej.unidad})</h2>
-      ${sinPC ? '<p class="nota">Registra tu peso corporal en Entrenar para calcular el 1RM de este ejercicio (peso corporal + lastre).</p>' : lineaSVG(visibles, { unidad: ej.unidad, marcas: visibles.map((p) => p.marca) })}
+    <section class="tarjeta"><h2>${ej.medida ? `Tu mejor serie (${UNIDADES[ej.medida]})` : `1RM estimado (${ej.unidad})`}</h2>
+      ${sinPC ? '<p class="nota">Registra tu peso corporal en Entrenar para calcular el 1RM de este ejercicio (peso corporal + lastre).</p>' : lineaSVG(visibles, { unidad: ej.medida || ej.unidad, marcas: visibles.map((p) => p.marca) })}
       <p class="tenue leyenda"><span class="punto-verde"></span> nuevo máximo</p></section>
-    <section class="tarjeta"><h2>Sesiones</h2><table class="tabla"><thead><tr><th>Fecha</th><th>Mejor serie</th><th>1RM est.</th></tr></thead><tbody>
-      ${todos.slice(-12).reverse().map((p) => `<tr><td>${F.fechaConAnio(p.x)}</td><td>${p.mejor.peso}×${p.mejor.reps}</td><td>${p.y ?? '—'}</td></tr>`).join('')}
+    <section class="tarjeta"><h2>Sesiones</h2><table class="tabla"><thead><tr><th>Fecha</th><th>Mejor serie</th>${ej.medida ? '' : '<th>1RM est.</th>'}</tr></thead><tbody>
+      ${todos.slice(-12).reverse().map((p) => `<tr><td>${F.fechaConAnio(p.x)}</td><td>${p.mejor.peso}×${p.mejor.reps}${ej.medida ? ` ${ej.medida}` : ''}</td>${ej.medida ? '' : `<td>${p.y ?? '—'}</td>`}</tr>`).join('')}
     </tbody></table></section>`;
 }
 
@@ -419,13 +596,17 @@ function vistaProgreso() {
 function vistaRutina() {
   const act = rutinaActiva();
   const r = S.rutinas.find((x) => x.id === S.rutinaVer) || act;
+  const fase = r.fases && (r.fases.find((f) => f.id === S.faseVer) || semanaDe(r).fase);
   return `<header class="barra"><h1>Rutina</h1><p>Activa: ${esc(act.nombre)}</p></header>
     <section class="tarjeta"><h2>Mis rutinas</h2>${S.rutinas.map((x) => `<div class="fila-rutina ${x.id === r.id ? 'viendo' : ''}">
       <button class="fila" data-a="verRutina" data-id="${x.id}">${esc(x.nombre)}</button>
       ${x.id === act.id ? '<span class="insignia">Activa</span>' : `<button class="btn chico" data-a="activar" data-id="${x.id}">Activar</button>`}</div>`).join('')}</section>
-    ${r.dias.map((d) => `<section class="tarjeta"><h2>${esc(d.nombre)}</h2>
+    ${fase ? `<p class="etiqueta">Fase</p><div class="chips">${r.fases.map((f) => `<button class="chip ${f === fase ? 'on' : ''}" data-a="verFase" data-id="${f.id}">${esc(f.nombre)}</button>`).join('')}</div>
+      <section class="tarjeta"><label class="fila-ajuste">El plan empieza el<input type="date" data-c="inicioPlan" value="${r.inicio}"></label>
+      <p class="tenue">Las series, las descargas y las carreras de cada semana se ajustan solas desde esa fecha. Aquí ves el plan base.</p></section>` : ''}
+    ${(fase ? fase.dias : r.dias).map((d) => `<section class="tarjeta"><h2>${esc(d.nombre)}</h2>
       ${d.ejercicios.map((p, k) => `<div class="fila-ej">
-        <button class="fila" data-a="editarEj" data-dia="${d.id}" data-k="${k}">${esc(ejDe(p.ejercicioId).nombre)}<small>${p.series} × ${p.min}–${p.max} · ${F.descanso(p.descanso)} · ${ejDe(p.ejercicioId).unidad}</small></button>
+        <button class="fila" data-a="editarEj" data-dia="${d.id}" data-k="${k}">${esc(ejDe(p.ejercicioId).nombre)}<small>${rangoDe(p, ejDe(p.ejercicioId))} · ${descansoDe(p)} · ${ejDe(p.ejercicioId).unidad}</small></button>
         <button class="icono" data-a="moverEj" data-dia="${d.id}" data-k="${k}" data-d="-1" aria-label="Subir" ${k === 0 ? 'disabled' : ''}>↑</button>
         <button class="icono" data-a="moverEj" data-dia="${d.id}" data-k="${k}" data-d="1" aria-label="Bajar" ${k === d.ejercicios.length - 1 ? 'disabled' : ''}>↓</button>
         <button class="icono" data-a="quitarEjDia" data-dia="${d.id}" data-k="${k}" aria-label="Quitar">✕</button></div>`).join('')}
@@ -442,7 +623,7 @@ function vistaRutina() {
       <p class="tenue">Versión de la app: ${document.documentElement.dataset.version || 'sin instalar'}</p></section>`;
 }
 
-const diaPorId = (r, id) => r.dias.find((d) => d.id === id);
+const diaPorId = (r, id) => todosLosDias(r).find((d) => d.id === id);
 const rutinaVista = () => S.rutinas.find((x) => x.id === S.rutinaVer) || rutinaActiva();
 const guardarRutina = (r) => db.guardar('rutinas', r);
 
@@ -479,8 +660,9 @@ async function importar(archivo) {
     && d.sesiones.every((s) => s.id && s.inicio && Array.isArray(s.ejercicios));
   if (!valido) { aviso('Ese archivo no es un respaldo de esta app.'); return; }
   const cuando = o.exportado ? F.fechaLarga(o.exportado) : 'fecha desconocida';
-  if (!(await confirmar(`Esto reemplaza TODOS los datos de este teléfono por el respaldo del ${cuando} (${d.sesiones.length} entrenamientos). No se puede deshacer. ¿Continuar?`, 'Reemplazar'))) return;
+  if (!(await confirmar(`Esto reemplaza TODOS los datos de este teléfono por el respaldo del ${cuando} (${d.sesiones.length} entrenamientos y ${d.carreras?.length || 0} carreras). No se puede deshacer. ¿Continuar?`, 'Reemplazar'))) return;
   await db.reemplazarTodo(d);
+  await agregarNovedades();
   cargar(await db.leerTodo());
   S.detalleId = null;
   render();
@@ -506,7 +688,7 @@ const acciones = {
     const id = await elegirEjercicio();
     if (!id) return;
     const s = sesionVisible();
-    s.ejercicios.push(nuevoEjSesion(id, planEnRutina(id), s.fin ? s.inicio : new Date()));
+    s.ejercicios.push(nuevoEjSesion(id, planEnRutina(id), s.fin ? s.inicio : new Date(), rutinaActiva()));
     await guardarSesion(s);
     render();
   },
@@ -537,14 +719,17 @@ const acciones = {
   rir: (b, i, j) => { const s = sesionVisible(); const y = s.ejercicios[i].series[j]; const r = +b.dataset.r; y.rir = y.rir === r ? null : r; guardarSesion(s); repintarTarjeta(i); },
   hecha: (b, i, j) => {
     const s = sesionVisible(); const x = s.ejercicios[i]; const y = x.series[j];
-    if (!y.hecha && (!(y.reps > 0) || (y.peso == null && ejDe(x.ejercicioId).tipo !== 'corporal'))) { aviso('Escribe el peso y las repeticiones'); return; }
+    if (!y.hecha && (!(y.reps > 0) || (y.peso == null && ejDe(x.ejercicioId).tipo !== 'corporal'))) { aviso(`Escribe el peso y ${ejDe(x.ejercicioId).medida ? `los ${UNIDADES[ejDe(x.ejercicioId).medida]}` : 'las repeticiones'}`); return; }
     y.hecha = !y.hecha;
     guardarSesion(s); repintarTarjeta(i);
   },
   mas: (b, i, j) => cambiar(b.dataset.f, i, j, +1),
   menos: (b, i, j) => cambiar(b.dataset.f, i, j, -1),
   rango: (b) => { S.rango = b.dataset.r; render(); },
-  verRutina: (b) => { S.rutinaVer = b.dataset.id; render(); },
+  verRutina: (b) => { S.rutinaVer = b.dataset.id; S.faseVer = null; render(); },
+  verFase: (b) => { S.faseVer = b.dataset.id; render(); },
+  anotarCarrera: () => anotarCarrera(),
+  verCarrera: (b) => verCarrera(b.dataset.id),
   activar: async (b) => { await setAjuste('rutinaActiva', b.dataset.id); S.rutinaVer = b.dataset.id; render(); aviso('Rutina activada'); },
   editarEj: async (b) => {
     const r = rutinaVista(); const p = diaPorId(r, b.dataset.dia).ejercicios[+b.dataset.k];
@@ -577,7 +762,7 @@ const acciones = {
 
 function cambiar(campo, i, j, signo) {
   const s = sesionVisible(); const x = s.ejercicios[i]; const y = x.series[j];
-  if (campo === 'reps') y.reps = Math.max(0, (y.reps ?? 0) + signo);
+  if (campo === 'reps') y.reps = Math.max(0, (y.reps ?? 0) + signo * (ejDe(x.ejercicioId).medida ? 5 : 1));
   else {
     const ej = { ...ejDe(x.ejercicioId), unidad: x.unidad };
     const p = y.peso ?? 0;
@@ -627,6 +812,12 @@ app.addEventListener('change', async (e) => {
     document.documentElement.dataset.theme = t.value;
     try { localStorage.setItem('tema', t.value); } catch {}
   } else if (t.dataset.c === 'precarga') { await setAjuste('precarga', t.value); aviso('Listo'); }
+  else if (t.dataset.c === 'garmin' && t.files.length) { const l = [...t.files]; t.value = ''; await importarGarmin(l); }
+  else if (t.dataset.c === 'inicioPlan' && t.value) {
+    const r = rutinaVista();
+    r.inicio = F.diaLocal(lunesDe(`${t.value}T12:00:00`));
+    await guardarRutina(r); render(); aviso(`Tu plan empieza el ${F.fechaLarga(`${r.inicio}T12:00:00`)}`);
+  }
   else if (t.dataset.c === 'importar' && t.files[0]) { await importar(t.files[0]); t.value = ''; }
 });
 
@@ -641,13 +832,25 @@ setInterval(() => {
 }, 1000);
 
 // ---------- arranque ----------
+const NOVEDADES = 2; // súbelo cuando agregues ejercicios o rutinas de arranque
+
+/** Agrega los ejercicios y rutinas nuevos sin tocar lo que ya está en el teléfono. */
+async function agregarNovedades() {
+  const d = await db.leerTodo();
+  if ((d.ajustes.find((a) => a.id === 'novedades')?.valor || 1) >= NOVEDADES) return;
+  const faltan = (lista, tengo) => lista.filter((x) => !tengo.some((y) => y.id === x.id));
+  await db.cambiarVarios('ejercicios', faltan(EJERCICIOS, d.ejercicios));
+  await db.cambiarVarios('rutinas', faltan(RUTINAS, d.rutinas));
+  await db.guardar('ajustes', { id: 'novedades', valor: NOVEDADES });
+}
+
 async function iniciar() {
   S.cfg = await fetch('./progresion.json').then((r) => r.json());
   let d = await db.leerTodo();
   if (!d.ejercicios.length && !d.rutinas.length) {
-    await db.reemplazarTodo({ ejercicios: EJERCICIOS, rutinas: RUTINAS, sesiones: [], pesoCorporal: [], ajustes: [{ id: 'rutinaActiva', valor: 'actual' }] });
-    d = await db.leerTodo();
-  }
+    await db.reemplazarTodo({ ejercicios: EJERCICIOS, rutinas: RUTINAS, sesiones: [], pesoCorporal: [], ajustes: [{ id: 'rutinaActiva', valor: 'actual' }, { id: 'novedades', valor: NOVEDADES }] });
+  } else await agregarNovedades();
+  d = await db.leerTodo();
   cargar(d);
   render();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});

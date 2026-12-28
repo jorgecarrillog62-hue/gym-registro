@@ -96,7 +96,7 @@ Abajo toca **Commit changes**.
 ## Parte 5. Probar que funciona sin internet
 
 **12.** Con la app abierta, ve a la pestaña **Rutina** y baja hasta el final.
-✔ Comprueba: dice "Versión de la app: gym-v1". (Si dice "sin instalar", cierra la app, ábrela otra vez y vuelve a revisar).
+✔ Comprueba: dice "Versión de la app: gym-v" y un número. (Si dice "sin instalar", cierra la app, ábrela otra vez y vuelve a revisar).
 
 **13.** Cierra la app por completo (desde el botón de apps recientes, deslízala hacia arriba). Activa el **modo avión**. Abre la app desde el icono.
 ✔ Comprueba: abre normal. Toca **Empezar entrenamiento**, marca una serie con ✓ y luego toca **Descartar entrenamiento**. Todo funciona sin conexión.
@@ -136,6 +136,19 @@ Tus datos viven solo en el teléfono. **Si borras los datos de Chrome o desinsta
 
 **21. Restaurar.** Si cambias de teléfono o se borraron tus datos: instala la app (pasos 9 a 11), descarga tu respaldo `.json` al teléfono y en la app ve a **Rutina** → **Importar respaldo** → elige el archivo. La app te avisa cuántos entrenamientos trae y que **reemplazará todo** lo que haya en el teléfono. Toca **Reemplazar**.
 ✔ Comprueba: en **Historial** aparecen tus entrenamientos y en **Progreso** tus gráficas.
+
+---
+
+## Parte 8. Plan de piloto y carreras de Garmin
+
+**22. Activar el plan.** En la app ve a **Rutina** → **Piloto 2027** → **Activar**.
+✔ Comprueba: en **Entrenar** ves tu semana, con los días de gym y de correr.
+
+**23. Bajar tus carreras.** En Chrome abre https://connect.garmin.com (no la app de Garmin), inicia sesión, entra a **Actividades** y toca **Exportar CSV**. Si quieres carreras viejas, primero baja en la lista hasta que aparezcan.
+✔ Comprueba: en **Descargas** hay un archivo `.csv` nuevo.
+
+**24. Importarlas.** En la app ve a **Correr** → **Importar de Garmin** y elige ese archivo. Puedes repetirlo cuando quieras: las que ya estaban no se duplican.
+✔ Comprueba: la app te dice cuántas carreras nuevas encontró y, al guardar, aparecen en la lista.
 
 ---
 

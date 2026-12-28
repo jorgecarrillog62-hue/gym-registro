@@ -1,12 +1,12 @@
 // Service worker: guarda la app en el teléfono para que abra sin internet.
 // ⚠ Sube VERSION en cada cambio (gym-v2, gym-v3, …) para que la actualización llegue al teléfono.
-const VERSION = 'gym-v1';
+const VERSION = 'gym-v2';
 
 const ARCHIVOS = [
   './', './index.html', './manifest.webmanifest', './progresion.json',
   './css/tema.css', './css/app.css',
-  './js/app.js', './js/db.js', './js/datos-iniciales.js', './js/formato.js', './js/grafica.js',
-  './js/calc/pesos.js', './js/calc/e1rm.js', './js/calc/meta.js',
+  './js/app.js', './js/db.js', './js/datos-iniciales.js', './js/plan-piloto.js', './js/formato.js', './js/grafica.js',
+  './js/calc/pesos.js', './js/calc/e1rm.js', './js/calc/meta.js', './js/calc/carreras.js',
   './icons/icon-192.png', './icons/icon-512.png',
 ];
 

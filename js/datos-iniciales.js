@@ -1,11 +1,14 @@
-// Datos de arranque: catálogo de ejercicios y rutinas (rutina actual + versiones A y B del plan).
+// Datos de arranque: catálogo de ejercicios y rutinas (rutina actual, versiones A y B del plan, y piloto).
 // `inicio` es el punto de partida que dio el usuario: solo alimenta la primera meta de hoy.
+
+import { EJERCICIOS_PILOTO, RUTINA_PILOTO } from './plan-piloto.js';
 
 export const MUSCULOS = {
   pecho: 'Pecho', espalda: 'Espalda', 'deltoides-anterior': 'Deltoides anterior',
   'deltoides-lateral': 'Deltoides lateral', 'deltoides-posterior': 'Deltoides posterior',
   biceps: 'Bíceps', triceps: 'Tríceps', cuadriceps: 'Cuádriceps', isquiotibiales: 'Isquiotibiales',
   gluteo: 'Glúteo', pantorrilla: 'Pantorrilla', abdomen: 'Abdomen', trapecio: 'Trapecio', antebrazo: 'Antebrazo',
+  cuello: 'Cuello',
 };
 
 export const TIPOS = { barra: 'Barra', mancuerna: 'Mancuerna', maquina: 'Máquina', polea: 'Polea', corporal: 'Peso corporal' };
@@ -47,6 +50,7 @@ export const EJERCICIOS = [
   ej('remo-polea', 'Remo en polea sentado', 'espalda', ['biceps', 'deltoides-posterior', 'trapecio'], 'polea', 'lb', true),
   ej('pajaros-maquina', 'Pájaros en máquina o face pull', 'deltoides-posterior', ['trapecio'], 'maquina', 'lb', false),
   ej('laterales-polea', 'Elevaciones laterales en polea', 'deltoides-lateral', ['trapecio'], 'polea', 'lb', false),
+  ...EJERCICIOS_PILOTO,
 ];
 
 // [ejercicioId, series, min, max, descanso en segundos]
@@ -116,4 +120,5 @@ export const RUTINAS = [
       ]),
     ],
   },
+  RUTINA_PILOTO,
 ];
